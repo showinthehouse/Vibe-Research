@@ -110,7 +110,7 @@ gunzip -c vibe-research-x86.tar.gz | docker load
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `VRA_PORT` | `5930` | 宿主 / 容器页面端口（两边一致，日志里的链接可直接点） |
-| `VRA_DEPLOY_DIR` | 空（取 `$PWD`） | 部署目录的绝对路径；updater 按同一路径挂载，`./vibe-data` 才能解析一致。NAS GUI 建议显式填 |
+| `VRA_DEPLOY_DIR` | 空（取 `$PWD`） | 部署目录的绝对路径；数据默认取 `${VRA_DEPLOY_DIR}/vibe-data`。NAS GUI 建议显式填 |
 | `VRA_BIND` | `0.0.0.0` | 宿主监听地址；只在本机用改成 `127.0.0.1` |
 | `VRA_REMOTE` | `1` | 1 = 必须带 access 口令；0 = 局域网直接访问 |
 | `VRA_ACCESS_TOKEN` | 空 | 固定访问口令；空 = 自动生成到 `vibe-data/access.token` |
@@ -143,7 +143,7 @@ gunzip -c vibe-research-x86.tar.gz | docker load
 
 ```bash
 mkdir -p /opt/vibe-research && cd /opt/vibe-research
-# 把仓库里的 deploy/docker-compose.yml 保存成 docker-compose.yml
+# 把仓库里的 deploy/docker-compose.yml 保存成 compose.yaml
 cp /path/to/deploy/.env.example .env
 # 编辑 .env：NAS 建议填 VRA_DEPLOY_DIR=/volume1/docker/vibe-research
 docker compose up -d
@@ -151,7 +151,7 @@ docker compose logs app | grep '本机打开'
 ```
 
 - Gitea registry 拉取报未授权时先 `docker login git.5hehouse.eu.org`；app/updater 用同一个 Gitea 镜像仓库，只是 tag 不同。
-- 数据目录是 compose 旁边的 `./vibe-data`。updater 需要把部署目录按同一个宿主机绝对路径挂载（`VRA_DEPLOY_DIR`），否则容器内重新渲染时相对路径会解析错位。从部署目录运行 compose 时默认取 `$PWD`；NAS GUI 里显式填。
+- 数据目录默认是 `VRA_DEPLOY_DIR/vibe-data`（宿主机绝对路径）。updater 固定把部署目录挂到 `/project`，数据卷用绝对路径；这样 NAS 上不会出现“容器里找不到 compose 文件”或相对路径跑到 `/project`。从部署目录运行 compose 时 `VRA_DEPLOY_DIR` 默认取 `$PWD`；NAS GUI 里显式填。
 - 页面侧栏底部版本号 → 更新：`image` 模式只 `docker compose pull app` + 重建 app 容器，不在目标机编译。
 - 要固定版本，把 `:latest` 换成 `:2.2.8`；固定 tag 后页面内更新不会跨版本。
 

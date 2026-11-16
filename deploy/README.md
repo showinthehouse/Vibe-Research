@@ -5,7 +5,7 @@
 ```bash
 mkdir -p /opt/vibe-research && cd /opt/vibe-research
 # 从仓库复制这两个文件（或直接保存本目录内容）
-#   docker-compose.yml
+#   compose.yaml
 #   .env.example → .env
 cp .env.example .env
 # 改 .env：VRA_DEPLOY_DIR 建议填本目录的绝对路径（NAS GUI 不会设置 PWD）
@@ -26,10 +26,18 @@ Gitea registry 登录（如果拉取时报未授权）：
 docker login git.5hehouse.eu.org
 ```
 
-数据目录用相对路径 `./vibe-data`，就在 compose 文件旁边。为了让 updater 在容器里重新渲染时解析到同一个宿主机目录，compose 会把 `VRA_DEPLOY_DIR` 按**同一个绝对路径**挂进 updater：
+数据目录默认是部署目录旁边的 `vibe-data`，实际传给 Docker 的是宿主机绝对路径：
+
+```text
+${VRA_DEPLOY_DIR}/vibe-data
+```
+
+updater 固定把部署目录挂到容器的 `/project`，数据卷用上面的绝对路径，所以不会出现 NAS 上“容器里找不到 compose 文件 / 相对路径跑到 /project”的问题。
 
 - 从部署目录运行 `docker compose` 时，`VRA_DEPLOY_DIR` 可留空，默认取 `$PWD`。
 - 用 NAS 的 Compose GUI 部署时不会设置 `PWD`，在 `.env` 里显式填写，例如 `VRA_DEPLOY_DIR=/volume1/docker/vibe-research`。
+- 默认 compose 文件名是 `compose.yaml`（updater 用 `/project/compose.yaml`）。如果你的文件叫 `docker-compose.yml`，在 `.env` 加 `VRA_COMPOSE_FILE=/project/docker-compose.yml`。
+- 想换数据位置再设 `VRA_DATA_DIR`（绝对路径）。
 
 页面侧栏底部的版本号点开即可升级；`VRA_UPDATE_MODE=image` 时 updater 只执行：
 

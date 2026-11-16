@@ -38,9 +38,9 @@ services:
       VRA_UPDATER_URL: http://updater:8766
       VRA_UPDATE_TOKEN: ${VRA_UPDATE_TOKEN:-vra-local-update-token}
     volumes:
-      # 配置、对话、台账、研报、运行记录都在这里；升级重建容器不会丢
-      # 相对 compose 文件所在目录；updater 用同样的宿主机路径挂载后重新渲染，解析结果一致
-      - ./vibe-data:/app/.local
+      # 配置、对话、台账、研报、运行记录都在这里；升级重建容器不会丢。
+      # 值由部署目录派生为宿主机绝对路径，updater 在 /project 里重渲染时不会解析错位。
+      - ${VRA_DATA_DIR:-${VRA_DEPLOY_DIR:-${PWD}}/vibe-data}:/app/.local
     depends_on:
       updater:
         condition: service_started
@@ -66,10 +66,10 @@ services:
       VRA_UPDATE_TOKEN: ${VRA_UPDATE_TOKEN:-vra-local-update-token}
       VRA_UPDATE_MODE: ${VRA_UPDATE_MODE:-source}
       VRA_IMAGE: ${VRA_IMAGE:-vibe-research:local}
-      # 把部署目录按宿主机的同一个绝对路径挂进 updater；相对路径 ./vibe-data 才能解析成同一个宿主机目录
-      VRA_DEPLOY_DIR: ${VRA_DEPLOY_DIR:-${PWD}}
-      VRA_PROJECT_DIR: ${VRA_DEPLOY_DIR:-${PWD}}
-      VRA_COMPOSE_FILE: ${VRA_DEPLOY_DIR:-${PWD}}/docker-compose.yml
+      # updater 用固定 /project 挂载；数据用宿主机绝对路径，避免 NAS 上容器路径解析错位
+      VRA_DATA_DIR: ${VRA_DATA_DIR:-${VRA_DEPLOY_DIR:-${PWD}}/vibe-data}
+      VRA_PROJECT_DIR: /project
+      VRA_COMPOSE_FILE: ${VRA_COMPOSE_FILE:-/project/docker-compose.yml}
       # 让 updater 重新渲染 compose 时用的变量和第一次启动一致
       VRA_PORT: ${VRA_PORT:-5930}
       VRA_BIND: ${VRA_BIND:-0.0.0.0}
@@ -82,7 +82,7 @@ services:
     volumes:
       # 自升级需要：Docker socket + 完整项目目录（git pull / build 的上下文）
       - /var/run/docker.sock:/var/run/docker.sock
-      - ${VRA_DEPLOY_DIR:-${PWD}}:${VRA_DEPLOY_DIR:-${PWD}}
+      - ./:/project
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8766/health', timeout=3)"]
       interval: 30s
