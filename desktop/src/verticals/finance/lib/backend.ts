@@ -25,7 +25,7 @@ import type { AuditReport, HeadCheck } from "./auditView.ts";
 import type { RunCompareResult } from "./runCompareView.ts";
 import type { CostMethod, HoldingsView, ImportPreviewRow, MigrationResult, TradeIssue } from "./holdings.ts";
 import type { ReportSource, ToolReceipt } from "./chatSources.ts";
-import type { UpdateActionName, UpdateInfo } from "./update.ts";
+import type { UpdateActionName, UpdateApplyView, UpdateInfo } from "./update.ts";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -278,6 +278,11 @@ export const backend = {
   update: () => call<UpdateInfo>("/update"),
   updateAct: (action: UpdateActionName, version?: string) => call<UpdateInfo>("/update", {
     method: "POST", body: JSON.stringify(version === undefined ? { action } : { action, version }),
+  }),
+  /** Docker Compose 部署：读取 updater 侧车状态 / 触发一键升级（重建 app 容器） */
+  updateApplyStatus: () => call<UpdateApplyView>("/update/apply"),
+  updateApply: (version?: string) => call<UpdateApplyView>("/update/apply", {
+    method: "POST", body: JSON.stringify(version === undefined ? {} : { version }),
   }),
   localAgents: () => call<LocalAgentStatus[]>("/local-agents"),
   /** WorkBuddy 装在自动检测找不到的位置时手动指定(#50);null = 恢复自动检测。返回重新检测后的状态 */

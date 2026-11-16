@@ -1,0 +1,83 @@
+# Vibe Research 预构建镜像部署版（image 模式，不依赖源码 / git / 构建工具）
+#
+# 在一个空目录里放这两个文件：
+#   docker-compose.yml   ← 本文件
+#   .env                 ← 从 deploy/.env.example 复制后修改
+# 然后：
+#   docker compose up -d
+#
+# 默认从 Docker Hub 拉 macdean8868/vibe-research:latest；
+# 用 Gitea 镜像时在 .env 里改：
+#   VRA_IMAGE=git.5hehouse.eu.org/show/vibe-research:latest
+#   VRA_UPDATER_IMAGE=git.5hehouse.eu.org/show/vibe-research-updater:latest
+#
+# 页面里的「版本号 → 更新到最新版本」会调用 updater 侧车：
+#   docker compose pull app && docker compose up -d --no-deps --force-recreate app
+# 数据目录 ./vibe-data 相对 compose 文件；updater 把部署目录按同一 absolute path 挂载后重新渲染，解析结果不变。
+
+name: vibe-research
+
+services:
+  app:
+    image: ${VRA_IMAGE:-git.5hehouse.eu.org/show/vibe-research-docker:app-latest}
+    restart: unless-stopped
+    ports:
+      - "${VRA_BIND:-0.0.0.0}:${VRA_PORT:-5930}:${VRA_PORT:-5930}"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      VRA_UI_PORT: ${VRA_PORT:-5930}
+      VRA_REMOTE: ${VRA_REMOTE:-1}
+      VRA_ACCESS_TOKEN: ${VRA_ACCESS_TOKEN:-}
+      VRA_PUBLIC_URL: ${VRA_PUBLIC_URL:-}
+      VRA_UPDATE_CHECK: ${VRA_UPDATE_CHECK:-1}
+      VRA_UPDATER_URL: http://updater:8766
+      VRA_UPDATE_TOKEN: ${VRA_UPDATE_TOKEN:-vra-local-update-token}
+    volumes:
+      # 相对 compose 文件所在目录；updater 按同一个宿主机路径挂载后解析结果不变
+      - ./vibe-data:/app/.local
+    depends_on:
+      updater:
+        condition: service_started
+    labels:
+      com.centurylinklabs.watchtower.enable: "false"
+      wud.watch: "false"
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"const fs=require('fs');fetch('http://127.0.0.1:8765/health',{headers:{Authorization:'Bearer '+fs.readFileSync('/app/.local/api.token','utf8').trim()}}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  updater:
+    image: ${VRA_UPDATER_IMAGE:-git.5hehouse.eu.org/show/vibe-research-docker:updater-latest}
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      VRA_UPDATE_TOKEN: ${VRA_UPDATE_TOKEN:-vra-local-update-token}
+      VRA_UPDATE_MODE: image
+      VRA_IMAGE: ${VRA_IMAGE:-git.5hehouse.eu.org/show/vibe-research-docker:app-latest}
+      VRA_DEPLOY_DIR: ${VRA_DEPLOY_DIR:-${PWD}}
+      VRA_PROJECT_DIR: ${VRA_DEPLOY_DIR:-${PWD}}
+      VRA_COMPOSE_FILE: ${VRA_DEPLOY_DIR:-${PWD}}/docker-compose.yml
+      VRA_PORT: ${VRA_PORT:-5930}
+      VRA_BIND: ${VRA_BIND:-0.0.0.0}
+      VRA_REMOTE: ${VRA_REMOTE:-1}
+      VRA_ACCESS_TOKEN: ${VRA_ACCESS_TOKEN:-}
+      VRA_PUBLIC_URL: ${VRA_PUBLIC_URL:-}
+      VRA_UPDATE_CHECK: ${VRA_UPDATE_CHECK:-1}
+      VRA_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # 部署目录按宿主机同一个路径挂载，relative bind 才能正确解析
+      - ${VRA_DEPLOY_DIR:-${PWD}}:${VRA_DEPLOY_DIR:-${PWD}}
+      # 私有 Gitea registry 的登录信息；公共 Docker Hub 镜像不需要
+      - /root/.docker:/root/.docker:ro
+    labels:
+      com.centurylinklabs.watchtower.enable: "false"
+      wud.watch: "false"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8766/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

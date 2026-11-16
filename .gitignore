@@ -24,3 +24,6 @@ dist/
 # 系统与日志
 .DS_Store
 *.log
+
+# Docker Compose 用户数据
+vibe-data/

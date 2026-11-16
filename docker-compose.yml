@@ -1,0 +1,91 @@
+# Vibe Research · Docker Compose 部署
+#
+#   cp .env.example .env        # 可选：改端口、更新方式、访问口令
+#   docker compose up -d --build
+#   docker compose logs app     # 远程模式首次启动会打印带 access 口令的链接
+#
+# 页面侧栏底部的版本号点开即可升级：app 把请求转给 updater 侧车，
+# updater 用挂载的 docker.sock 执行 pull/build 后只重建 app 容器。
+# 详细说明见 DOCKER.md。
+
+name: vibe-research
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VRA_BUILD_VERSION: ${VRA_BUILD_VERSION:-dev}
+    image: ${VRA_IMAGE:-vibe-research:local}
+    restart: unless-stopped
+    labels:
+      # 88.10 等主机上可能跑着 watchtower / WUD；这两个容器由页面内 updater 管理，别让第三方自动更新。
+      com.centurylinklabs.watchtower.enable: "false"
+      wud.watch: "false"
+    ports:
+      # 容器内页面端口也用 VRA_PORT，保证日志里打印的链接和宿主访问端口一致
+      - "${VRA_BIND:-0.0.0.0}:${VRA_PORT:-5930}:${VRA_PORT:-5930}"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      VRA_UI_PORT: ${VRA_PORT:-5930}
+      # 1 = 远程访问模式：必须用带 access 口令的链接打开（默认，适合 NAS / 云主机）
+      # 0 = 局域网内直接打开，不做口令校验；只在可信网络里这样用
+      VRA_REMOTE: ${VRA_REMOTE:-1}
+      VRA_ACCESS_TOKEN: ${VRA_ACCESS_TOKEN:-}
+      VRA_PUBLIC_URL: ${VRA_PUBLIC_URL:-}
+      VRA_UPDATE_CHECK: ${VRA_UPDATE_CHECK:-1}
+      VRA_UPDATER_URL: http://updater:8766
+      VRA_UPDATE_TOKEN: ${VRA_UPDATE_TOKEN:-vra-local-update-token}
+    volumes:
+      # 配置、对话、台账、研报、运行记录都在这里；升级重建容器不会丢
+      # 相对 compose 文件所在目录；updater 用同样的宿主机路径挂载后重新渲染，解析结果一致
+      - ./vibe-data:/app/.local
+    depends_on:
+      updater:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"const fs=require('fs');fetch('http://127.0.0.1:8765/health',{headers:{Authorization:'Bearer '+fs.readFileSync('/app/.local/api.token','utf8').trim()}}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  updater:
+    build:
+      context: ./deploy/updater
+    image: ${VRA_UPDATER_IMAGE:-vibe-research-updater:local}
+    restart: unless-stopped
+    labels:
+      # 88.10 等主机上可能跑着 watchtower / WUD；这两个容器由页面内 updater 管理，别让第三方自动更新。
+      com.centurylinklabs.watchtower.enable: "false"
+      wud.watch: "false"
+    # 不发布端口：只有同一 compose 网络里的 app 能访问
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      VRA_UPDATE_TOKEN: ${VRA_UPDATE_TOKEN:-vra-local-update-token}
+      VRA_UPDATE_MODE: ${VRA_UPDATE_MODE:-source}
+      VRA_IMAGE: ${VRA_IMAGE:-vibe-research:local}
+      # 把部署目录按宿主机的同一个绝对路径挂进 updater；相对路径 ./vibe-data 才能解析成同一个宿主机目录
+      VRA_DEPLOY_DIR: ${VRA_DEPLOY_DIR:-${PWD}}
+      VRA_PROJECT_DIR: ${VRA_DEPLOY_DIR:-${PWD}}
+      VRA_COMPOSE_FILE: ${VRA_DEPLOY_DIR:-${PWD}}/docker-compose.yml
+      # 让 updater 重新渲染 compose 时用的变量和第一次启动一致
+      VRA_PORT: ${VRA_PORT:-5930}
+      VRA_BIND: ${VRA_BIND:-0.0.0.0}
+      VRA_REMOTE: ${VRA_REMOTE:-1}
+      VRA_ACCESS_TOKEN: ${VRA_ACCESS_TOKEN:-}
+      VRA_PUBLIC_URL: ${VRA_PUBLIC_URL:-}
+      VRA_UPDATE_CHECK: ${VRA_UPDATE_CHECK:-1}
+      VRA_BUILD_VERSION: ${VRA_BUILD_VERSION:-dev}
+      VRA_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME:-}
+    volumes:
+      # 自升级需要：Docker socket + 完整项目目录（git pull / build 的上下文）
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${VRA_DEPLOY_DIR:-${PWD}}:${VRA_DEPLOY_DIR:-${PWD}}
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8766/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

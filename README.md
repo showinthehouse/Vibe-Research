@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-yellow"></a>
-  <a href="CHANGELOG.md"><img alt="源码版本 v2.2.7" src="https://img.shields.io/badge/source-v2.2.7-F35D2B"></a>
+  <a href="CHANGELOG.md"><img alt="源码版本 v2.2.8" src="https://img.shields.io/badge/source-v2.2.8-F35D2B"></a>
   <img alt="市场：A 股、美股、港股" src="https://img.shields.io/badge/markets-CN%20%7C%20US%20%7C%20HK-0b7285">
   <img alt="168 个数据端点" src="https://img.shields.io/badge/data-168%20endpoints-2f9e44">
   <img alt="AI：Claude Code、Codex、WorkBuddy 或模型 API" src="https://img.shields.io/badge/AI-Claude%20Code%20%7C%20Codex%20%7C%20WorkBuddy%20%7C%20API-black">
@@ -382,6 +382,17 @@ scripts/start --remote --no-open --public-url https://<平台给页面端口（�
 - 拿到链接的人能用这台电脑上的全部功能，链接只给自己用；启动日志里也有访问口令，别外传。
 - 云端电脑上通常没有你的订阅登录，在页面里用模型 API 接入即可。
 - 远程模式的页面端口不会自动换（云平台映射的是固定端口）：5930 被占用时先停掉占用它的程序，或用 `--port` 换成平台开放的端口。
+
+### Docker Compose（含页面内一键升级）
+
+```bash
+git clone https://github.com/simonlin1212/Vibe-Research.git
+cd Vibe-Research
+docker compose up -d --build
+docker compose logs app | grep -A3 '远程访问模式'
+```
+
+镜像里带好 Node、Python 和预构建页面。默认远程访问模式，用日志里带 `?access=…` 的链接打开；数据在 `./vibe-data`。页面侧栏底部的版本号可以直接点开升级：同项目的 `updater` 侧车会 `git pull` + 重建镜像（或拉取预构建镜像），然后只重建 app 容器，页面恢复后版本号自动变成新版本。端口、访问口令、`source` / `image` 升级方式、x86 构建和排查见 [DOCKER.md](DOCKER.md)。
 
 ### 从 v1 升级
 

@@ -26,6 +26,8 @@ function envPort(name: string, fallback: number): number {
 }
 const uiPort = envPort("VRA_UI_PORT", 5930);
 const apiPort = envPort("VRA_API_PORT", 8765);
+// 容器里需要对外监听；本机默认仍只听回环。显式设成非回环地址才放开 Host 校验。
+const previewHost = (process.env.VRA_PREVIEW_HOST ?? "").trim() || (remote ? "0.0.0.0" : "127.0.0.1");
 
 /**
  * 开发期鉴权:**Bearer token 只留在 Vite 进程里,不进浏览器**。
@@ -116,11 +118,12 @@ export default defineConfig({
   },
   // 远程访问模式(startup.ts 先 vite build 再 vite preview)和打包好的页面(--prebuilt / 免安装包)用。
   preview: {
-    host: remote ? "0.0.0.0" : "127.0.0.1",
+    host: previewHost,
     port: uiPort,
     strictPort: true,
     // 云平台分配的公网域名事先不知道；放行任意 Host，靠上面的访问口令把门(没口令连页面都拿不到)。
-    allowedHosts: remote ? true : [],
+    // 容器里关掉口令模式时同样要放行宿主 IP，否则 Vite 会以 Host 不在白名单为由 403。
+    allowedHosts: remote || previewHost !== "127.0.0.1" ? true : [],
     proxy: apiProxy,
   },
 });

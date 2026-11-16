@@ -10,6 +10,7 @@ import { PhoenixTreeLogo } from "@/components/ui/PhoenixTreeLogo";
 import { AiPageProvider } from "../../../../core/ai/pageContext";
 import { FinanceAiDock } from "@/components/ui/FinanceAiDock";
 import { UpdateBanner } from "./UpdateBanner";
+import { VersionBadge } from "./VersionBadge";
 import { useDarkMode } from "@/hooks/useDarkMode";
 import { usePrivacyMode } from "@/hooks/usePrivacyMode";
 import { storageGet, storageSet } from "@/lib/storage";
@@ -269,6 +270,7 @@ export function Layout() {
             </div>
           )}
           <div className={cn("border-t border-border", compact ? "p-1.5" : "px-3 py-2")}>
+            <div className={cn("mb-1 flex", compact ? "justify-center" : "justify-start")}><VersionBadge compact={compact} /></div>
             <div className={cn("flex items-center text-muted-foreground", compact ? "flex-col gap-3" : "justify-between gap-2")}>
               <a href="https://phoenixtree.ai/" target="_blank" rel="noopener noreferrer"
                 aria-label="Phoenix Tree AI 官网（新标签页打开）" title="Phoenix Tree AI 官网（新标签页打开）"

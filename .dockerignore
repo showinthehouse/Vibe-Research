@@ -1,0 +1,25 @@
+# 构建上下文只带运行时需要的源码；数据、依赖和本地产物一律由 Dockerfile 自己生成/挂载
+.git
+.github
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+.local
+vibe-data
+node_modules
+**/node_modules
+desktop/dist
+.venv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.mypy_cache
+.coverage
+dist
+assets/screenshots
+website
+docs
+*.log
+deploy/updater

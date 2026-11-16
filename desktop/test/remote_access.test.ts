@@ -47,7 +47,7 @@ function withEnv(vars: Record<string, string | undefined>): () => void {
   return () => { for (const [k, v] of Object.entries(previous)) if (v === undefined) delete process.env[k]; else process.env[k] = v; };
 }
 
-test("访问 cookie 的 Secure:部署者给了 https 公网地址、代理标了 https、或浏览器带 Fetch Metadata 访问非本机地址才加", () => {
+test("访问 cookie 的 Secure:只认部署者给的 https 公网地址或代理明确标的 https", () => {
   const yes: [Record<string, string>, string | null][] = [
     [{}, "https://abc.platform.example"],
     [{ "x-forwarded-proto": "https" }, null],
@@ -55,11 +55,6 @@ test("访问 cookie 的 Secure:部署者给了 https 公网地址、代理标了
     [{ forwarded: "for=203.0.113.9;proto=https;host=abc.platform.example" }, null],
     [{ forwarded: 'for="[2001:db8::1]";proto="https"' }, null],
     [{ "x-forwarded-ssl": "on" }, null],
-    // 浏览器只对 https 与本机地址发 Sec-Fetch-*:带了、又不是本机 ⇒ 用户走的是 https
-    [{ "sec-fetch-site": "none", host: "abc.platform.example" }, null],
-    [{ "sec-fetch-mode": "navigate", host: "abc.platform.example:443" }, null],
-    // 代理把 Host 改成了内部地址,但 X-Forwarded-Host 是浏览器看到的那个
-    [{ "sec-fetch-site": "cross-site", host: "127.0.0.1:5930", "x-forwarded-host": "abc.platform.example" }, null],
   ];
   for (const [headers, publicUrl] of yes) assert.equal(requestIsHttps(fakeReq(headers), publicUrl), true, JSON.stringify({ headers, publicUrl }));
   const no: [Record<string, string>, string | null][] = [
@@ -70,7 +65,11 @@ test("访问 cookie 的 Secure:部署者给了 https 公网地址、代理标了
     [{ forwarded: "for=203.0.113.9;host=proto-https.example" }, null],
     [{ forwarded: "for=203.0.113.9;xproto=https" }, null],              // 只认名字正好是 proto 的那一项
     [{ "x-forwarded-ssl": "off" }, null],
-    // 本机打开(SSH 隧道、本机浏览器):浏览器照样带 Sec-Fetch-*,但这是明文 http
+    // 浏览器在明文 http 上也发 Sec-Fetch-*:不能据此加 Secure,否则局域网 http 的 cookie 会被浏览器丢掉
+    [{ "sec-fetch-site": "none", host: "abc.platform.example" }, null],
+    [{ "sec-fetch-mode": "navigate", host: "abc.platform.example:443" }, null],
+    [{ "sec-fetch-site": "cross-site", host: "127.0.0.1:5930", "x-forwarded-host": "abc.platform.example" }, null],
+    // 本机打开(SSH 隧道、本机浏览器)
     [{ "sec-fetch-site": "none", host: "127.0.0.1:5930" }, null],
     [{ "sec-fetch-site": "none", host: "localhost:5930" }, null],
     [{ "sec-fetch-site": "none", host: "LOCALHOST" }, null],
@@ -87,7 +86,8 @@ test("访问 cookie 的 Secure:部署者给了 https 公网地址、代理标了
   assert.match(setCookie({ publicUrl: "https://abc.platform.example" }), /; Secure$/);
   assert.doesNotMatch(setCookie({ publicUrl: "http://1.2.3.4:5930" }), /Secure/);
   assert.doesNotMatch(setCookie({}), /Secure/);
-  assert.match(setCookie({}, { "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate", host: "abc.platform.example" }), /; Secure$/);
+  assert.doesNotMatch(setCookie({}, { "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate", host: "abc.platform.example" }), /Secure/,
+    "Fetch Metadata 不是 HTTPS 证据:明文 http 也会带");
   assert.match(setCookie({ maxAgeSec: 60 }), /Max-Age=60/);
 });
 
@@ -258,7 +258,8 @@ test("远程访问:没口令什么都拿不到;分享链接换 HttpOnly cookie �
 
     // ⑥ 从网页聊天 / 邮件点开分享链接:跨站整页打开,换 cookie(经 https 访问公网域名 ⇒ Secure)后跳回能进页面
     const crossNav = { "Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document", Host: "abc.platform.example" };
-    const shared = await raw(port, { path: `/?access=${TOKEN}`, headers: crossNav });
+    const crossNavHttps = { ...crossNav, "X-Forwarded-Proto": "https" };
+    const shared = await raw(port, { path: `/?access=${TOKEN}`, headers: crossNavHttps });
     assert.equal(shared.status, 303);
     assert.match(String(shared.headers["set-cookie"]), /; Secure/);
     const landed = await raw(port, { path: "/", headers: { ...crossNav, Cookie: cookie } });

@@ -63,24 +63,22 @@ export interface AccessGateOptions {
   maxAgeSec?: number;
 }
 
-const LOOPBACK_HOST = /^(?:(?:[a-z0-9-]+\.)*localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d+)?$/i;
-
 /**
- * 浏览器这次是不是经 https 打开的 —— 任一证据成立就给访问 cookie 加 Secure:
- * - 部署者给的公网地址是 https;
- * - 代理标了 https(X-Forwarded-Proto / Forwarded 的 proto= / X-Forwarded-Ssl: on);
- * - 带了 Fetch Metadata(Sec-Fetch-*)且浏览器看到的主机不是本机:浏览器只对 https 与本机地址发这组头。
- * 都没有(代理把 Host 改成内部地址、也不标协议,又没给 --public-url)就判断不了,按明文处理 ——
- * 启动器因此提示部署者加 --public-url。
+ * 浏览器这次是不是经 https 打开的 —— 只认明确证据:
+ * - 部署者给的公网地址是 https；
+ * - 代理标了 https(X-Forwarded-Proto / Forwarded 的 proto= / X-Forwarded-Ssl: on)。
+ *
+ * 🔴 不能靠 Fetch Metadata(Sec-Fetch-*)推断:浏览器在**明文 http** 上同样会发这组头。
+ * 之前「带了 Sec-Fetch-* 且 Host 不是本机 ⇒ https」的推断会让局域网 http 部署的访问 cookie
+ * 带上 Secure,浏览器随后不再回传它 —— 页面刷新一次就变成「需要访问链接」。
+ * 没有明确证据时按明文处理;HTTPS 反代没标协议时由部署者用 --public-url 指定。
  */
 export function requestIsHttps(req: IncomingMessage, publicUrl?: string | null): boolean {
-  if (publicUrl && /^https:\/\//i.test(publicUrl)) return true;
+  if (publicUrl) return /^https:\/\//i.test(publicUrl);
   if (firstValue(req.headers["x-forwarded-proto"]).toLowerCase() === "https") return true;
   if (/(?:^|[;,\s])proto="?https"?(?:[;,\s]|$)/i.test(String(req.headers.forwarded ?? ""))) return true;
   if (firstValue(req.headers["x-forwarded-ssl"]).toLowerCase() === "on") return true;
-  const fetchMetadata = req.headers["sec-fetch-site"] !== undefined || req.headers["sec-fetch-mode"] !== undefined;
-  const host = firstValue(req.headers["x-forwarded-host"]) || firstValue(req.headers.host);
-  return fetchMetadata && host !== "" && !LOOPBACK_HOST.test(host);
+  return false;
 }
 
 export function createAccessGate(token: string, opts: AccessGateOptions = {}): Middleware {

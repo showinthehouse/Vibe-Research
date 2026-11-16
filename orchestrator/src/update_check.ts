@@ -11,6 +11,7 @@ import path from "node:path";
 import { readJsonIfExists, writeJson } from "./fsutil.ts";
 import { ServiceError } from "./service.ts";
 import { productVersion } from "./version.ts";
+import { selfUpdateSupport, type SelfUpdateSupport } from "./self_update.ts";
 
 export const RELEASES_API = "https://api.github.com/repos/simonlin1212/Vibe-Research/releases/latest";
 export const RELEASE_PAGE = "https://github.com/simonlin1212/Vibe-Research/releases";
@@ -35,6 +36,8 @@ export interface UpdateView extends UpdateState {
   install: "portable" | "source";
   env_disabled: boolean;
   update_available: boolean;
+  /** Docker Compose 部署是否带可用的 updater 侧车（页面内一键升级） */
+  self_update: SelfUpdateSupport;
 }
 export interface UpdateDeps {
   repoRoot: string;
@@ -107,7 +110,8 @@ function view(d: UpdateDeps, s: UpdateState): UpdateView {
   const current = d.current ?? productVersion();
   const off = envDisabled(d.env ?? process.env);
   const update_available = s.enabled && !off && s.latest !== null && isNewer(s.latest.version, current) && !sameVersion(s.latest.version, s.skip_version);
-  return { ...s, current, install: installKind(d.repoRoot), env_disabled: off, update_available };
+  return { ...s, current, install: installKind(d.repoRoot), env_disabled: off, update_available,
+    self_update: selfUpdateSupport(d.env ?? process.env) };
 }
 
 function due(s: UpdateState, now: number): boolean {

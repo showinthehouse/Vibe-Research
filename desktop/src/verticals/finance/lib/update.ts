@@ -12,6 +12,24 @@ export interface UpdateInfo {
   latest: { version: string; url: string; published_at: string | null } | null;
   error: string | null;
   update_available: boolean;
+  /** Docker Compose 部署时后端会带上侧车能力；老后端没有这个字段，按不支持处理 */
+  self_update?: { supported: boolean; reason: string | null };
+}
+
+export interface UpdateApplyStatus {
+  busy: boolean;
+  state: "idle" | "running" | "succeeded" | "failed";
+  message: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  log: string;
+  mode: "source" | "image" | null;
+}
+
+export interface UpdateApplyView {
+  supported: boolean;
+  reason: string | null;
+  status: UpdateApplyStatus | null;
 }
 
 export type UpdateActionName = "disable" | "enable" | "skip" | "check";
@@ -44,4 +62,17 @@ export function updateStatusText(u: UpdateInfo): string {
   if (u.update_available) return `有新版本 v${u.latest.version}。`;
   if (u.skip_version && u.latest.version === u.skip_version) return `v${u.latest.version} 已设为不再提示。`;
   return "已是最新版本。";
+}
+
+/** 页面内升级：侧车状态的一句话。running / failed 的日志由对话框单独展示 */
+export function applyStatusText(a: UpdateApplyView | null): string {
+  if (!a) return "正在读取更新服务…";
+  if (!a.supported) return a.reason ?? "当前部署不能从页面升级。";
+  if (a.reason) return a.reason;
+  const s = a.status;
+  if (!s) return "更新服务还没有返回状态。";
+  if (s.state === "running") return s.message ?? "正在更新…";
+  if (s.state === "succeeded") return s.message ?? "更新完成，服务正在重启。";
+  if (s.state === "failed") return s.message ?? "更新失败，日志见下方。";
+  return s.message ?? "还没有触发过页面内更新。";
 }

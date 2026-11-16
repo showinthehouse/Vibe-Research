@@ -32,6 +32,7 @@ import "./finance/register_tasks.ts";
 import { VIEWER_CSP } from "./viewer.ts";
 import { loadSavedAgentPaths } from "./local_agent_runtime.ts";
 import { updateAction, updateStatus } from "./update_check.ts";
+import { applyStatus, requestApply } from "./self_update.ts";
 const MAX_BODY = 256 * 1024;
 
 function send(res: http.ServerResponse, code: number, body: unknown, type = "application/json; charset=utf-8", htmlCsp = HTML_CSP): void {
@@ -207,6 +208,12 @@ export function createApiServer(ctx: ServiceContext, opts: { token: string; cook
       // 新版提示:GET 到点了才去 GitHub 查(每天一次,没查成隔一小时再试,5 秒超时);POST {action: disable|enable|skip|check, version?}
       if (req.method === "GET" && url.pathname === "/update") return send(res, 200, await updateStatus({ repoRoot: ctx.repoRoot, dataRoot: ctx.dataRoot }));
       if (req.method === "POST" && url.pathname === "/update") return send(res, 200, await updateAction({ repoRoot: ctx.repoRoot, dataRoot: ctx.dataRoot }, await readBody(req)));
+      // Docker Compose 部署：页面内一键升级。GET 读侧车状态；POST 让侧车 pull/build 后重建 app 容器。
+      if (req.method === "GET" && url.pathname === "/update/apply") return send(res, 200, await applyStatus(process.env));
+      if (req.method === "POST" && url.pathname === "/update/apply") {
+        const b = await readBody(req);
+        return send(res, 202, await requestApply(process.env, { version: b.version }));
+      }
       if (req.method === "GET" && url.pathname === "/local-agents") return send(res, 200, await localAgents(ctx, process.env, url.searchParams.get('provider') ?? undefined));
       // 设置页手动指定 WorkBuddy 位置:{"path": "D:\\Program Files\\WorkBuddy"};{"path": null} = 恢复自动检测
       if (req.method === "POST" && url.pathname === "/local-agents/codebuddy/path") {

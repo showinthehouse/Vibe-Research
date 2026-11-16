@@ -2,6 +2,16 @@
 
 格式遵循 Keep a Changelog，并采用语义化版本。
 
+## [2.2.8] - 2026-11-16
+
+### 新增
+
+- **Docker Compose 部署**：`Dockerfile` + `docker-compose.yml`，镜像内含 Node 24、Python 3.11 与预构建页面；数据挂载在 `./vibe-data`。默认远程访问模式，`docker compose logs app` 打印带访问口令的链接。说明见 `DOCKER.md`。
+- **页面内一键升级**：侧栏底部显示当前版本号，有新版时带圆点；点开可触发同项目的 `updater` 侧车。`source` 模式执行 `git pull --ff-only` + 重新构建镜像，`image` 模式执行 `docker compose pull`，然后只重建 app 容器。升级完成后页面自动刷新，版本号来自新镜像里的 `orchestrator/package.json`。
+- **版本号入口**：`GET/POST /update/apply` 代理侧车状态与升级请求；非 Docker 部署明确返回不支持，不显示点了没反应的按钮。
+- **最小运行时镜像**：`Dockerfile` 改为多阶段构建，最终镜像只保留 Debian bookworm-slim、`python3`、Node 二进制、venv 与构建产物；不再带 git、pip、编译工具。Python 依赖使用 glibc manylinux wheel，因此底座选 Debian slim 而不是 Alpine。
+- **明文 HTTP 访问链接修复**：远程访问模式不再根据 `Sec-Fetch-*` 推断 HTTPS（浏览器在 HTTP 上也会发这组头）。此前局域网 HTTP 部署的访问 cookie 会被加 `Secure`，刷新一次就变成「需要访问链接」；现在只在 `VRA_PUBLIC_URL=https://…` 或反代明确标了 `X-Forwarded-Proto: https` 时加。
+
 ## [2.2.7] - 2026-11-12
 
 修 CodeBuddy 做研究大脑时每轮拿不到结果的问题（#59）；运行列表页点链接不再要求重新带 token；服务被停掉时不再留下 Agent 的临时工作区。沿用现有界面。
