@@ -6,10 +6,12 @@
 # 然后：
 #   docker compose up -d
 #
-# 默认从 Docker Hub 拉 macdean8868/vibe-research:latest；
-# 用 Gitea 镜像时在 .env 里改：
-#   VRA_IMAGE=git.5hehouse.eu.org/show/vibe-research:latest
-#   VRA_UPDATER_IMAGE=git.5hehouse.eu.org/show/vibe-research-updater:latest
+# 默认从 Gitea 项目 show/Vibe-Research-Docker 的镜像仓库拉：
+#   app:     git.5hehouse.eu.org/show/vibe-research-docker:app-latest
+#   updater: git.5hehouse.eu.org/show/vibe-research-docker:updater-latest
+# Docker Hub 备选：
+#   VRA_IMAGE=macdean8868/vibe-research:latest
+#   VRA_UPDATER_IMAGE=macdean8868/vibe-research-updater:latest
 #
 # 页面里的「版本号 → 更新到最新版本」会调用 updater 侧车：
 #   docker compose pull app && docker compose up -d --no-deps --force-recreate app
