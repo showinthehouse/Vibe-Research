@@ -64,6 +64,11 @@ export function updateStatusText(u: UpdateInfo): string {
   return "已是最新版本。";
 }
 
+/** 已经是最新版本（GitHub 最新已知且不高于当前版本），页面内更新按钮应置灰 */
+export function isUpToDate(u: UpdateInfo | null): boolean {
+  return !!u && !!u.latest && !u.update_available;
+}
+
 /** 页面内升级：侧车状态的一句话。running / failed 的日志由对话框单独展示 */
 export function applyStatusText(a: UpdateApplyView | null): string {
   if (!a) return "正在读取更新服务…";

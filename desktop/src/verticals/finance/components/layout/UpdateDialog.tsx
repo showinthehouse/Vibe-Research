@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { AlertTriangle, CheckCircle2, LoaderCircle, RefreshCw, Rocket, X } from "lucide-react";
 import { backend } from "@/lib/backend";
 import {
-  announceUpdate, applyStatusText, updateStatusText, upgradeSteps,
+  announceUpdate, applyStatusText, isUpToDate, updateStatusText, upgradeSteps,
   type UpdateApplyView, type UpdateInfo,
 } from "@/lib/update";
 
@@ -83,6 +83,8 @@ export function UpdateDialog({ open, onClose, info, onInfo }: Props) {
   const running = state === "running";
   const succeeded = state === "succeeded";
   const failed = state === "failed";
+  const latest = isUpToDate(info);
+  const canUpdate = !(busy || running || succeeded || latest);
 
   const check = async () => {
     setBusy(true); setErr(""); setNotice("");
@@ -97,6 +99,7 @@ export function UpdateDialog({ open, onClose, info, onInfo }: Props) {
   };
 
   const start = async () => {
+    if (!canUpdate) return;
     setBusy(true); setErr(""); setNotice("正在通知更新服务…");
     try {
       const a = await backend.updateApply(info?.latest?.version);
@@ -143,7 +146,7 @@ export function UpdateDialog({ open, onClose, info, onInfo }: Props) {
               <Rocket className="h-3.5 w-3.5 text-primary" />Docker Compose 部署可直接升级
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
-              {applyStatusText(apply)} 更新会拉取或重建镜像并重建 app 容器；数据在挂载的 <span className="font-mono">vibe-data</span> 里，不会丢。
+              {latest ? "当前已是最新版本，无需更新。" : applyStatusText(apply)} 更新会拉取或重建镜像并重建 app 容器；数据在挂载的 <span className="font-mono">vibe-data</span> 里，不会丢。
             </p>
             {running && <p role="status" className="mt-2 flex items-center gap-1.5 text-xs text-primary"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />更新进行中，请不要重复点击。</p>}
             {succeeded && <p role="status" className="mt-2 flex items-center gap-1.5 text-xs text-success"><CheckCircle2 className="h-3.5 w-3.5" />更新完成，正在等待服务恢复并刷新页面。</p>}
@@ -154,10 +157,11 @@ export function UpdateDialog({ open, onClose, info, onInfo }: Props) {
               <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded border border-border bg-background/60 p-2 text-[11px] leading-4 text-muted-foreground">{apply.status.log}</pre>
             )}
             <div className="mt-3 flex flex-wrap gap-2 text-xs">
-              <button type="button" disabled={busy || running} onClick={() => void start()}
-                className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50">
-                {busy || running ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <Rocket className="h-3.5 w-3.5" />}
-                {info?.update_available && info.latest ? `更新到 v${info.latest.version}` : "更新到最新版本"}
+              <button type="button" disabled={!canUpdate} onClick={() => void start()}
+                title={latest ? "已是最新版本" : undefined}
+                className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:opacity-50">
+                {running ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : latest ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Rocket className="h-3.5 w-3.5" />}
+                {latest ? "已是最新版本" : info?.update_available && info.latest ? `更新到 v${info.latest.version}` : "更新到最新版本"}
               </button>
               <button type="button" disabled={busy || running} onClick={() => void check()}
                 className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 hover:bg-muted disabled:opacity-50">

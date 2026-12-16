@@ -11,6 +11,7 @@
 - **侧栏底部的版本号入口**：原来的 `phoenixtree.ai` 外链替换为当前版本号，点击版本号打开「版本与更新」面板；有新版本时旁边显示圆点。
 - **自动识别 compose 服务名**：updater 不再写死 `app`；优先使用 `VRA_APP_SERVICE`，其次 `app`，否则按镜像/容器信息匹配并排除 updater 自己。NAS 上 compose 服务叫 `vibe-research` 时也能升级。
 - **自动识别 compose 文件名**：未显式配置 `VRA_COMPOSE_FILE` 时依次查找 `compose.yaml`、`compose.yml`、`docker-compose.yml`。
+- **已是最新版本时禁用更新按钮**：版本号弹窗在已是最新时显示「已是最新版本」，主按钮置灰，避免重复拉取镜像、重建容器。
 - **固定版本提示**：`image` 模式下若 `VRA_IMAGE` 固定到了旧版本 tag 而页面请求了别的版本，直接给出明确报错，不再静默拉同一个 tag。
 - **镜像**：app/updater 随上游 v2.3.0 重建并推送 `app-latest` / `app-2.3.0` / `updater-latest` / `updater-2.3.0`。
 
