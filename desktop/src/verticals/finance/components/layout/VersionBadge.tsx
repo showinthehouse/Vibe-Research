@@ -24,8 +24,8 @@ export function VersionBadge({ compact = false }: { compact?: boolean }) {
       <button type="button" data-testid="version-badge" onClick={() => setOpen(true)}
         aria-label={`版本 ${current}${available ? "，有新版本" : ""}`}
         title={available ? "有新版本，点击更新" : "版本与更新"}
-        className={cn("inline-flex items-center gap-1 rounded px-1 py-0.5 text-[10px] leading-4 text-muted-foreground hover:bg-muted/60 hover:text-foreground", compact && "justify-center")}>
-        <span className="tabular-nums">v{current}</span>
+        className={cn("inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded text-xs text-primary hover:bg-muted/50", compact && "justify-center gap-1 px-1 text-[10px]")}>
+        <span className="font-mono tabular-nums">v{current}</span>
         {available && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-primary" />}
       </button>
       <UpdateDialog open={open} onClose={() => setOpen(false)} info={info} onInfo={setInfo} />
