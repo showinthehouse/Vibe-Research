@@ -37,7 +37,7 @@ docker compose logs app | grep -A3 '远程访问模式'
 
 ## 2. 页面内升级
 
-侧栏最下面会显示 `v2.2.8` 这样的版本号；有新版本时旁边有一个圆点。点版本号打开「版本与更新」：
+侧栏最下面会显示 `v2.3.0` 这样的版本号；有新版本时旁边有一个圆点。点版本号打开「版本与更新」：
 
 1. **更新到 vX**：调用 `POST /api/update/apply`，侧车开始执行。
 2. 对话框每 2.5 秒读一次侧车状态，构建日志会显示在面板里。
@@ -47,8 +47,10 @@ docker compose logs app | grep -A3 '远程访问模式'
 
 | 模式 | 侧车执行的命令 | 适用 |
 |---|---|---|
-| `source`（默认） | `git pull --ff-only` → `docker compose build --pull app` → `docker compose up -d --no-deps --force-recreate app` | 部署目录是 git clone，且允许在服务器上构建 |
-| `image` | `docker compose pull app` → `docker compose up -d --no-deps --force-recreate app` | 已经把镜像推到 registry（GHCR / 私有 registry），服务器只拉镜像 |
+| `source`（默认） | `git pull --ff-only` → `docker compose build --pull <app服务>` → `docker compose up -d --no-deps --force-recreate <app服务>` | 部署目录是 git clone，且允许在服务器上构建 |
+| `image` | `docker compose pull <app服务>` → `docker compose up -d --no-deps --force-recreate <app服务>` | 已经把镜像推到 registry（GHCR / 私有 registry），服务器只拉镜像 |
+
+侧车自动识别 app 服务名：优先 `VRA_APP_SERVICE`，其次 `app`，否则按镜像名并排除 updater 自己的服务。compose 里 app 服务叫 `vibe-research` 时也能正常升级，不需要改代码；也可以构建前在 `.env` 显式设置 `VRA_APP_SERVICE=vibe-research`。
 
 已经用 CI 推到 registry 时，第一次启动要先拉镜像，避免 Compose 看到 `build:` 去本地构建：
 
@@ -153,7 +155,7 @@ docker compose logs app | grep '本机打开'
 - Gitea registry 拉取报未授权时先 `docker login git.5hehouse.eu.org`；app/updater 用同一个 Gitea 镜像仓库，只是 tag 不同。
 - 数据目录默认是 `VRA_DEPLOY_DIR/vibe-data`（宿主机绝对路径）。updater 固定把部署目录挂到 `/project`，数据卷用绝对路径；这样 NAS 上不会出现“容器里找不到 compose 文件”或相对路径跑到 `/project`。从部署目录运行 compose 时 `VRA_DEPLOY_DIR` 默认取 `$PWD`；NAS GUI 里显式填。
 - 页面侧栏底部版本号 → 更新：`image` 模式只 `docker compose pull app` + 重建 app 容器，不在目标机编译。
-- 要固定版本，把 `:latest` 换成 `:2.2.8`；固定 tag 后页面内更新不会跨版本。
+- 要固定版本，把 `:latest` 换成带版本号的 tag（如 `:2.3.0` 或 `:app-2.3.0`）；固定 tag 后页面内请求跨版本更新会直接报错并提示改回 `:latest`，不会静默拉旧镜像。
 
 ## 7. 排查
 

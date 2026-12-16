@@ -2,9 +2,10 @@
 """Vibe Research 更新侧车。
 
 app 容器没有 Docker socket；这个侧车有。它只执行两组固定命令：
-  source: git pull --ff-only → docker compose build --pull app → docker compose up -d --no-deps --force-recreate app
-  image : docker compose pull app → docker compose up -d --no-deps --force-recreate app
+  source: git pull --ff-only → docker compose build --pull <app服务> → docker compose up -d --no-deps --force-recreate <app服务>
+  image : docker compose pull <app服务> → docker compose up -d --no-deps --force-recreate <app服务>
 
+app 服务名不写死：优先取 VRA_APP_SERVICE，其次 compose 里的 app，再按镜像名/自身服务排除自动识别。
 命令里没有用户输入（version 只做格式校验并写日志），令牌由 compose 注入。
 端口不发布到宿主机，只有同一 compose 网络的 app 能访问。
 """
@@ -22,22 +23,42 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 TOKEN = os.environ.get("VRA_UPDATE_TOKEN", "").strip()
 MODE = os.environ.get("VRA_UPDATE_MODE", "source").strip().lower()
 PORT = int(os.environ.get("VRA_UPDATER_PORT", "8766"))
-PROJECT_DIR = os.environ.get("VRA_PROJECT_DIR", "/project")
-COMPOSE_FILE = os.environ.get("VRA_COMPOSE_FILE", os.path.join(PROJECT_DIR, "docker-compose.yml"))
-APP_SERVICE = os.environ.get("VRA_APP_SERVICE", "app")
+PROJECT_DIR = os.environ.get("VRA_PROJECT_DIR", "/project").strip() or "/project"
+COMPOSE_CANDIDATES = ("compose.yaml", "compose.yml", "docker-compose.yml")
+
+
+def _detect_compose_file():
+    """显式配置优先；否则按 compose.yaml / compose.yml / docker-compose.yml 顺序找。"""
+    configured = os.environ.get("VRA_COMPOSE_FILE", "").strip()
+    candidates = ([configured] if configured else []) + [os.path.join(PROJECT_DIR, name) for name in COMPOSE_CANDIDATES]
+    for path in candidates:
+        if path and os.path.isfile(path):
+            return path
+    return configured or os.path.join(PROJECT_DIR, COMPOSE_CANDIDATES[0])
+
+
+COMPOSE_FILE = _detect_compose_file()
 PROJECT = os.environ.get("VRA_COMPOSE_PROJECT", "").strip()
 
 
-def _detect_project():
-    """从 updater 自己的 compose 标签取项目名：用户用 -p 改名时也不会重建出第二个栈。"""
+def _inspect_self_label(label):
+    """从 updater 自己的 compose 标签取值：-p 改名或服务名自定义时也能定位。"""
     try:
         out = subprocess.check_output(
-            ["docker", "inspect", "--format", '{{ index .Config.Labels "com.docker.compose.project" }}', socket.gethostname()],
+            ["docker", "inspect", "--format", '{{ index .Config.Labels "%s" }}' % label, socket.gethostname()],
             text=True, stderr=subprocess.DEVNULL, timeout=5,
         ).strip()
         return out if out and out != "<no value>" else ""
     except Exception:
         return ""
+
+
+def _detect_project():
+    return _inspect_self_label("com.docker.compose.project")
+
+
+def _detect_self_service():
+    return _inspect_self_label("com.docker.compose.service")
 
 
 PROJECT = PROJECT or _detect_project() or "vibe-research"
@@ -94,6 +115,88 @@ def _compose(*args):
     return cmd + list(args)
 
 
+def _compose_config(env):
+    """返回 compose 里的服务名列表和 {服务名: 镜像}；优先 JSON，旧版 compose 退回 --services。"""
+    proc = subprocess.run(
+        _compose("config", "--format", "json"), cwd=PROJECT_DIR, env=env,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=30,
+    )
+    if proc.returncode == 0:
+        try:
+            data = json.loads(proc.stdout)
+            services = data.get("services") if isinstance(data, dict) else None
+            if isinstance(services, dict) and services:
+                images = {
+                    name: str(cfg.get("image") or "")
+                    for name, cfg in services.items() if isinstance(cfg, dict)
+                }
+                return list(services.keys()), images
+        except Exception:
+            pass
+    proc = subprocess.run(
+        _compose("config", "--services"), cwd=PROJECT_DIR, env=env,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=30,
+    )
+    if proc.returncode != 0:
+        lines = [ln.strip() for ln in (proc.stderr or proc.stdout or "").splitlines() if ln.strip()]
+        detail = lines[-1] if lines else "未知错误"
+        raise RuntimeError("读取 compose 配置失败（退出码 %s）：%s" % (proc.returncode, detail[:300]))
+    services = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+    return services, {}
+
+
+def _resolve_app_service(env):
+    """确定要 pull/build/重建的 app 服务名，避免 compose 服务不叫 app 时直接失败。"""
+    services, images = _compose_config(env)
+    if not services:
+        raise RuntimeError("compose 文件里没有定义任何服务：%s" % COMPOSE_FILE)
+    explicit = os.environ.get("VRA_APP_SERVICE", "").strip()
+    if explicit:
+        if explicit not in services:
+            raise RuntimeError("VRA_APP_SERVICE=%s 不在 compose 服务里（可用：%s）" % (explicit, ", ".join(services)))
+        return explicit, services
+    if "app" in services:
+        return "app", services
+    self_service = _detect_self_service()
+    others = [name for name in services if name != self_service]
+    if len(others) == 1:
+        return others[0], services
+    image = os.environ.get("VRA_IMAGE", "").strip()
+    if image:
+        matched = [name for name in (others or services) if (images.get(name) or "").strip() == image]
+        if len(matched) == 1:
+            return matched[0], services
+    named = [name for name in (others or services) if "vibe" in name.lower() or "research" in name.lower()]
+    if len(named) == 1:
+        return named[0], services
+    raise RuntimeError("无法确定 app 服务名（可用服务：%s）；请在 .env 设置 VRA_APP_SERVICE=<服务名>" % ", ".join(services))
+
+
+def _normalize_version(value):
+    return str(value).strip().lstrip("vV")
+
+
+def _check_image_tag(version):
+    """image 模式若把 VRA_IMAGE 固定到了旧版本 tag，明确报错而不是静默拉旧镜像。"""
+    if MODE != "image" or not version:
+        return
+    image = os.environ.get("VRA_IMAGE", "").strip()
+    if not image:
+        return
+    last = image.rsplit("/", 1)[-1]
+    if ":" not in last:
+        return
+    tag = last.rsplit(":", 1)[1]
+    if tag in ("latest", "app-latest", "updater-latest"):
+        return
+    match = re.search(r"(\d+\.\d+\.\d+)$", tag)
+    if match and _normalize_version(match.group(1)) != _normalize_version(version):
+        raise RuntimeError(
+            "VRA_IMAGE 固定为 %s，无法自动跨版本升级到 v%s；请把 .env 中 VRA_IMAGE 改为 ...:app-latest 后重建 updater 再试。"
+            % (image, _normalize_version(version))
+        )
+
+
 def _run(label, cmd, env):
     _append("\n$ %s" % label)
     _append("  " + " ".join(cmd))
@@ -103,11 +206,17 @@ def _run(label, cmd, env):
         text=True, bufsize=1,
     )
     assert proc.stdout is not None
+    tail = []
     for line in proc.stdout:
         _append(line)
+        if line.strip():
+            tail.append(line.strip())
+            if len(tail) > 3:
+                tail.pop(0)
     code = proc.wait()
     if code != 0:
-        raise RuntimeError("%s失败（退出码 %s）" % (label, code))
+        detail = tail[-1] if tail else ""
+        raise RuntimeError("%s失败（退出码 %s）%s" % (label, code, ("：" + detail[:240]) if detail else ""))
 
 
 def _read_source_version():
@@ -126,8 +235,12 @@ def _worker(version):
         if PROJECT:
             env["COMPOSE_PROJECT_NAME"] = PROJECT
         _append("模式：%s；目标版本：%s" % (MODE, version or "最新"))
+        _append("compose 文件：%s" % COMPOSE_FILE)
+        service, services = _resolve_app_service(env)
+        _append("compose 服务：%s（可用：%s）" % (service, ", ".join(services)))
         if MODE == "image":
-            _run("拉取镜像", _compose("pull", APP_SERVICE), env)
+            _check_image_tag(version)
+            _run("拉取镜像", _compose("pull", service), env)
         elif MODE == "source":
             if not os.path.isdir(os.path.join(PROJECT_DIR, ".git")):
                 raise RuntimeError("源码目录不是 git 仓库；请用 VRA_UPDATE_MODE=image，或重新 git clone 后部署")
@@ -139,11 +252,11 @@ def _worker(version):
             _append("源码版本：%s" % (found or "读取不到"))
             if version and found and found.lstrip("v") != version.lstrip("v"):
                 _append("提示：拉到的源码版本 %s 与请求的 %s 不同（可能在主分支上有更新的提交）。" % (found, version))
-            _run("重新构建镜像", _compose("build", "--pull", APP_SERVICE), env)
+            _run("重新构建镜像", _compose("build", "--pull", service), env)
         else:
             raise RuntimeError("VRA_UPDATE_MODE 只能是 source 或 image")
-        _run("重建 app 容器", _compose("up", "-d", "--no-deps", "--force-recreate", APP_SERVICE), env)
-        _finish("succeeded", "更新完成，app 容器已用新版本重建。")
+        _run("重建 app 容器", _compose("up", "-d", "--no-deps", "--force-recreate", service), env)
+        _finish("succeeded", "更新完成，%s 容器已用新版本重建。" % service)
     except Exception as exc:  # noqa: BLE001 - 失败原因要原样交给页面
         _finish("failed", str(exc)[:500])
 
@@ -222,7 +335,7 @@ def main():
         return 2
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     server.daemon_threads = True
-    print("[updater] listening on :%d（mode=%s project=%s）" % (PORT, MODE, PROJECT or "auto"), flush=True)
+    print("[updater] listening on :%d（mode=%s project=%s file=%s）" % (PORT, MODE, PROJECT or "auto", COMPOSE_FILE), flush=True)
     server.serve_forever()
     return 0
 

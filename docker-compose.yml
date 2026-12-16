@@ -70,6 +70,8 @@ services:
       VRA_DATA_DIR: ${VRA_DATA_DIR:-${VRA_DEPLOY_DIR:-${PWD}}/vibe-data}
       VRA_PROJECT_DIR: /project
       VRA_COMPOSE_FILE: ${VRA_COMPOSE_FILE:-/project/docker-compose.yml}
+      # 可选：compose 里 app 服务不叫 app 时显式指定；留空则自动识别
+      VRA_APP_SERVICE: ${VRA_APP_SERVICE:-}
       # 让 updater 重新渲染 compose 时用的变量和第一次启动一致
       VRA_PORT: ${VRA_PORT:-5930}
       VRA_BIND: ${VRA_BIND:-0.0.0.0}

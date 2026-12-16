@@ -63,6 +63,8 @@ services:
       VRA_DATA_DIR: ${VRA_DATA_DIR:-${VRA_DEPLOY_DIR:-${PWD}}/vibe-data}
       VRA_PROJECT_DIR: /project
       VRA_COMPOSE_FILE: ${VRA_COMPOSE_FILE:-/project/compose.yaml}
+      # 可选：compose 里 app 服务不叫 app 时显式指定；留空则自动识别
+      VRA_APP_SERVICE: ${VRA_APP_SERVICE:-}
       VRA_PORT: ${VRA_PORT:-5930}
       VRA_BIND: ${VRA_BIND:-0.0.0.0}
       VRA_REMOTE: ${VRA_REMOTE:-1}
