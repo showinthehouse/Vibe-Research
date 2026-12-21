@@ -64,9 +64,53 @@ export function updateStatusText(u: UpdateInfo): string {
   return "已是最新版本。";
 }
 
-/** 已经是最新版本（GitHub 最新已知且不高于当前版本），页面内更新按钮应置灰 */
+/** "v2.1.0" / "2.1.0" → [2,1,0]；带预发布后缀或看不懂的一律 null */
+export function parseVersion(v: string | null | undefined): [number, number, number] | null {
+  const m = /^v?(\d{1,6})\.(\d{1,6})\.(\d{1,6})$/.exec((v ?? "").trim());
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+/** a 比 b 新 */
+export function isNewer(a: string | null | undefined, b: string | null | undefined): boolean {
+  const x = parseVersion(a), y = parseVersion(b);
+  if (!x || !y) return false;
+  for (let i = 0; i < 3; i++) {
+    const xa = x[i] ?? 0, ya = y[i] ?? 0;
+    if (xa !== ya) return xa > ya;
+  }
+  return false;
+}
+
+/**
+ * 已经是最新版本，页面内更新按钮应置灰。
+ *
+ * 按版本号比，不看 update_available：后者在「这一版已设为不再提示」和「关掉了联网检查」时也是 false，
+ * 那时人其实还在旧版本上，说「已是最新」就是骗人。
+ */
 export function isUpToDate(u: UpdateInfo | null): boolean {
-  return !!u && !!u.latest && !u.update_available;
+  return !!u?.latest && !isNewer(u.latest.version, u.current);
+}
+
+/**
+ * 更新按钮能不能点。侧车状态是常驻的：上次成功会一直停在 succeeded，
+ * 不区分「本次会话刚触发」的话，更新过一次之后按钮就永久变灰。
+ */
+export function canStartUpdate(u: UpdateInfo | null, a: UpdateApplyView | null, triggeredHere: boolean): boolean {
+  const state = a?.status?.state ?? "idle";
+  if (state === "running") return false;
+  if (state === "succeeded" && triggeredHere) return false;
+  return !isUpToDate(u);
+}
+
+/**
+ * 更新成功但版本号没变：registry 里那个 tag 还是旧镜像。
+ * 这时刷新页面只会回到同一个旧版本，再点一次也是同样结果，所以要把原因直接说出来。
+ */
+export function unchangedVersionNotice(target: string | null, before: string | null, after: string | null): string | null {
+  if (!target || !before || !after) return null;
+  if (!isNewer(target, before)) return null;   // 本来就没有更新可做
+  if (after !== before) return null;           // 真的换上了新版本
+  return `更新已执行，但版本仍是 v${after}：registry 里的镜像 tag 还没有 v${target}，需要先构建并推送该版本镜像。`;
 }
 
 /** 页面内升级：侧车状态的一句话。running / failed 的日志由对话框单独展示 */

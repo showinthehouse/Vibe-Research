@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { AlertTriangle, CheckCircle2, LoaderCircle, RefreshCw, Rocket, X } from "lucide-react";
 import { backend } from "@/lib/backend";
 import {
-  announceUpdate, applyStatusText, isUpToDate, updateStatusText, upgradeSteps,
+  announceUpdate, applyStatusText, canStartUpdate, isUpToDate, unchangedVersionNotice, updateStatusText, upgradeSteps,
   type UpdateApplyView, type UpdateInfo,
 } from "@/lib/update";
 
@@ -30,6 +30,7 @@ export function UpdateDialog({ open, onClose, info, onInfo }: Props) {
   const applied = useRef(false);
   const infoRef = useRef<UpdateInfo | null>(info);
   const succeededAt = useRef<number | null>(null);
+  const target = useRef<string | null>(null);
   infoRef.current = info;
 
   useEffect(() => {
@@ -43,20 +44,25 @@ export function UpdateDialog({ open, onClose, info, onInfo }: Props) {
         if (!alive) return;
         onInfo(u);
         setApply(a);
-        if (a.status?.state === "succeeded") {
+        if (a.status?.state === "succeeded" && applied.current) {
           succeededAt.current ??= Date.now();
-          if (applied.current) {
-            try {
-              const h = await backend.health();
-              if (!alive) return;
-              const settled = Date.now() - (succeededAt.current ?? Date.now()) > 8_000;
-              if (!infoRef.current || h.version !== infoRef.current.current || settled) {
-                window.location.reload();
-                return;
-              }
-            } catch {
-              setNotice("更新完成，服务正在重启；页面恢复后会自动刷新…");
+          try {
+            const h = await backend.health();
+            if (!alive) return;
+            // 新容器起来了：版本号变了才刷新，否则刷新只会回到同一个旧页面，永远看不出为什么没变
+            if (infoRef.current && h.version !== infoRef.current.current) {
+              window.location.reload();
+              return;
             }
+            if (Date.now() - (succeededAt.current ?? Date.now()) > 8_000) {
+              applied.current = false;   // 更新跑完了但镜像没换：按钮恢复可点，让人能重试或去看日志
+              setNotice(unchangedVersionNotice(target.current, infoRef.current?.current ?? null, h.version)
+                ?? "更新完成，但页面版本号还没有变化。");
+            } else {
+              setNotice("更新完成，正在等待服务恢复并刷新页面…");
+            }
+          } catch {
+            setNotice("更新完成，服务正在重启；页面恢复后会自动刷新…");
           }
         }
       } catch {
@@ -84,7 +90,7 @@ export function UpdateDialog({ open, onClose, info, onInfo }: Props) {
   const succeeded = state === "succeeded";
   const failed = state === "failed";
   const latest = isUpToDate(info);
-  const canUpdate = !(busy || running || succeeded || latest);
+  const canUpdate = !busy && canStartUpdate(info, apply, applied.current);
 
   const check = async () => {
     setBusy(true); setErr(""); setNotice("");
@@ -105,6 +111,7 @@ export function UpdateDialog({ open, onClose, info, onInfo }: Props) {
       const a = await backend.updateApply(info?.latest?.version);
       applied.current = true;
       succeededAt.current = null;
+      target.current = info?.latest?.version ?? null;
       setApply(a);
       setNotice("更新已开始。源码模式要重新构建镜像，通常需要几分钟；完成后页面会自动刷新。");
     } catch (e) {
@@ -146,12 +153,12 @@ export function UpdateDialog({ open, onClose, info, onInfo }: Props) {
               <Rocket className="h-3.5 w-3.5 text-primary" />Docker Compose 部署可直接升级
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
-              {latest ? "当前已是最新版本，无需更新。" : applyStatusText(apply)} 更新会拉取或重建镜像并重建 app 容器；数据在挂载的 <span className="font-mono">vibe-data</span> 里，不会丢。
+              {latest ? "当前已是最新版本，无需更新。" : notice || applyStatusText(apply)} 更新会拉取或重建镜像并重建 app 容器；数据在挂载的 <span className="font-mono">vibe-data</span> 里，不会丢。
             </p>
             {running && <p role="status" className="mt-2 flex items-center gap-1.5 text-xs text-primary"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />更新进行中，请不要重复点击。</p>}
-            {succeeded && <p role="status" className="mt-2 flex items-center gap-1.5 text-xs text-success"><CheckCircle2 className="h-3.5 w-3.5" />更新完成，正在等待服务恢复并刷新页面。</p>}
+            {succeeded && applied.current && <p role="status" className="mt-2 flex items-center gap-1.5 text-xs text-success"><CheckCircle2 className="h-3.5 w-3.5" />更新完成，正在等待服务恢复并刷新页面。</p>}
             {failed && <p role="alert" className="mt-2 flex items-center gap-1.5 text-xs text-destructive"><AlertTriangle className="h-3.5 w-3.5" />{apply?.status?.message ?? "更新失败"}</p>}
-            {notice && !running && !succeeded && <p className="mt-2 text-xs text-muted-foreground">{notice}</p>}
+            {notice && !running && <p className="mt-2 text-xs text-muted-foreground">{notice}</p>}
             {err && <p role="alert" className="mt-2 text-xs text-destructive">{err}</p>}
             {apply?.status?.log && (
               <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded border border-border bg-background/60 p-2 text-[11px] leading-4 text-muted-foreground">{apply.status.log}</pre>
@@ -161,7 +168,7 @@ export function UpdateDialog({ open, onClose, info, onInfo }: Props) {
                 title={latest ? "已是最新版本" : undefined}
                 className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:opacity-50">
                 {running ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : latest ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Rocket className="h-3.5 w-3.5" />}
-                {latest ? "已是最新版本" : info?.update_available && info.latest ? `更新到 v${info.latest.version}` : "更新到最新版本"}
+                {latest ? "已是最新版本" : info?.latest ? `更新到 v${info.latest.version}` : "更新到最新版本"}
               </button>
               <button type="button" disabled={busy || running} onClick={() => void check()}
                 className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 hover:bg-muted disabled:opacity-50">

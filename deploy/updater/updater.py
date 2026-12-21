@@ -228,6 +228,55 @@ def _read_source_version():
         return None
 
 
+def _parse_version(value):
+    m = re.match(r"^v?(\d{1,6})\.(\d{1,6})\.(\d{1,6})$", str(value or "").strip())
+    return tuple(int(m.group(i)) for i in (1, 2, 3)) if m else None
+
+
+def _image_version(ref):
+    """镜像里真实的版本号：优先 OCI 标签，没有就直接读镜像内的 package.json。
+
+    image 模式下这是判断「registry 上的 tag 到底是不是新版本」的唯一依据：
+    pull 成功、容器重建成功，都不代表版本变了。
+    """
+    try:
+        out = subprocess.check_output(
+            ["docker", "image", "inspect", "--format",
+             '{{ index .Config.Labels "org.opencontainers.image.version" }}', ref],
+            text=True, stderr=subprocess.DEVNULL, timeout=20,
+        ).strip()
+        if _parse_version(out):
+            return out.lstrip("vV")
+    except Exception:
+        pass
+    try:
+        out = subprocess.check_output(
+            ["docker", "run", "--rm", "--entrypoint", "cat", ref, "/app/orchestrator/package.json"],
+            text=True, stderr=subprocess.DEVNULL, timeout=120,
+        )
+        return str(json.loads(out).get("version") or "").lstrip("vV") or None
+    except Exception:
+        return None
+
+
+def _running_app_version(service, env):
+    """当前 app 容器所用镜像的版本号；读不到返回 None。"""
+    try:
+        cid = subprocess.check_output(
+            _compose("ps", "-q", service), cwd=PROJECT_DIR, env=env,
+            text=True, stderr=subprocess.DEVNULL, timeout=20,
+        ).strip().splitlines()
+        if not cid:
+            return None
+        image_id = subprocess.check_output(
+            ["docker", "inspect", "--format", "{{.Image}}", cid[0].strip()],
+            text=True, stderr=subprocess.DEVNULL, timeout=20,
+        ).strip()
+        return _image_version(image_id) if image_id else None
+    except Exception:
+        return None
+
+
 def _worker(version):
     try:
         env = os.environ.copy()
@@ -238,9 +287,26 @@ def _worker(version):
         _append("compose 文件：%s" % COMPOSE_FILE)
         service, services = _resolve_app_service(env)
         _append("compose 服务：%s（可用：%s）" % (service, ", ".join(services)))
+        before = _running_app_version(service, env)
+        if before:
+            _append("当前运行版本：%s" % before)
         if MODE == "image":
             _check_image_tag(version)
             _run("拉取镜像", _compose("pull", service), env)
+            # pull 只保证 tag 拉下来了，不保证 tag 指向新版本。先把镜像里的真实版本读出来，
+            # 免得「更新成功」之后页面还是旧版本，却没人知道为什么。
+            image_ref = (os.environ.get("VRA_IMAGE", "").strip()
+                         or (_compose_config(env)[1].get(service) or ""))
+            pulled = _image_version(image_ref) if image_ref else None
+            _append("拉到的镜像版本：%s" % (pulled or "读不到"))
+            if version and pulled and _parse_version(version) and _parse_version(pulled):
+                if _parse_version(pulled) < _parse_version(version):
+                    raise RuntimeError(
+                        "registry 上 %s 仍是 v%s，不是请求的 v%s；请先构建并推送 v%s 的镜像再升级。"
+                        % (image_ref, pulled, version.lstrip("vV"), version.lstrip("vV"))
+                    )
+            elif version and not pulled:
+                _append("提示：读不到镜像版本号，无法确认是否真的升级到 v%s。" % version.lstrip("vV"))
         elif MODE == "source":
             if not os.path.isdir(os.path.join(PROJECT_DIR, ".git")):
                 raise RuntimeError("源码目录不是 git 仓库；请用 VRA_UPDATE_MODE=image，或重新 git clone 后部署")
@@ -256,7 +322,16 @@ def _worker(version):
         else:
             raise RuntimeError("VRA_UPDATE_MODE 只能是 source 或 image")
         _run("重建 app 容器", _compose("up", "-d", "--no-deps", "--force-recreate", service), env)
-        _finish("succeeded", "更新完成，%s 容器已用新版本重建。" % service)
+        after = _running_app_version(service, env)
+        if after:
+            _append("重建后运行版本：%s" % after)
+        if version and after and _parse_version(after) and _parse_version(version) \
+                and _parse_version(after) < _parse_version(version):
+            raise RuntimeError(
+                "容器已重建，但版本仍是 v%s，没有升到 v%s；请检查 registry 上的镜像 tag 是否已更新。"
+                % (after, version.lstrip("vV"))
+            )
+        _finish("succeeded", "更新完成，%s 容器已用 v%s 重建。" % (service, after or "新版本"))
     except Exception as exc:  # noqa: BLE001 - 失败原因要原样交给页面
         _finish("failed", str(exc)[:500])
 
